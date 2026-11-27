@@ -1,0 +1,706 @@
+import { ComboBox, HorizontalBox, LineEdit, ScrollView, VerticalBox } from "std-widgets.slint";
+
+component ApplePrimaryButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <length> button-height: 38px;
+    callback clicked();
+
+    height: button-height;
+    border-radius: 8px;
+    background: !enabled ? #93c5fd : (ta.pressed ? #0055b3 : (ta.has-hover ? #0066d6 : #007aff));
+    animate background { duration: 120ms; }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    Text {
+        text: root.text;
+        color: #ffffff;
+        font-size: 13px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component AppleSecondaryButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> accent-text: false;
+    in property <length> button-height: 32px;
+    in property <length> h-padding: 14px;
+    callback clicked();
+
+    height: button-height;
+    min-width: label.preferred-width + h-padding * 2;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: #dbe3ef;
+    background: !enabled ? #f8fafc : (ta.pressed ? #e2e8f0 : (ta.has-hover ? #f1f5f9 : #ffffff));
+    animate background { duration: 120ms; }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    label := Text {
+        text: root.text;
+        color: !enabled ? #94a3b8 : (accent-text ? #007aff : #1e293b);
+        font-size: 12px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Totoro Sunrun - 桌面端";
+    icon: @image-url("icon.svg");
+    no-frame: true;
+    preferred-width: logged-in ? 640px : 480px;
+    preferred-height: logged-in ? 415px : (help-open ? 355px : 230px);
+    min-width: 440px;
+    min-height: 220px;
+    background: #ffffff;
+
+    // Auth state
+    in-out property <bool> logged-in: false;
+    in-out property <string> token-input: "";
+    in-out property <bool> token-visible: false;
+    in-out property <bool> login-busy: false;
+    in-out property <string> login-error: "";
+    in-out property <bool> help-open: false;
+    in-out property <string> stu-name: "";
+    in-out property <string> stu-meta: "";
+
+    // Navigation
+    in-out property <int> active-tab: 0; // 0 = sunrun, 1 = morning-sign
+
+    // Sunrun state
+    in-out property <bool> tasks-loading: false;
+    in-out property <string> run-error: "";
+    in-out property <[string]> task-names: [];
+    in-out property <int> selected-task-index: 0;
+    in-out property <string> task-info-text: "";
+    in-out property <[string]> route-names: [];
+    in-out property <int> selected-route-index: 0;
+    in-out property <[string]> device-names: [];
+    in-out property <int> selected-device-index: 0;
+
+    // Preview state
+    in-out property <bool> preview-busy: false;
+    in-out property <bool> has-preview: false;
+    in-out property <string> preview-route-name: "";
+    in-out property <string> preview-km: "";
+    in-out property <string> preview-used-time: "";
+    in-out property <string> preview-avg-speed: "";
+    in-out property <string> preview-steps: "";
+    in-out property <string> preview-fit-degree: "";
+    in-out property <string> preview-device-model: "";
+    in-out property <bool> preview-dirty: false;
+
+    // Active delayed job & result
+    in-out property <bool> has-active-job: false;
+    in-out property <string> active-job-title: "";
+    in-out property <string> active-job-detail: "";
+    in-out property <string> active-job-countdown: "";
+    in-out property <bool> has-run-result: false;
+    in-out property <string> run-result-detail: "";
+    in-out property <string> run-result-session: "";
+
+    // Morning sign state
+    in-out property <bool> morning-loading: false;
+    in-out property <string> morning-error: "";
+    in-out property <bool> morning-has-task: false;
+    in-out property <string> morning-summary: "";
+    in-out property <[string]> morning-point-names: [];
+    in-out property <int> selected-morning-point: 0;
+    in-out property <bool> morning-has-result: false;
+    in-out property <bool> morning-result-ok: false;
+    in-out property <string> morning-result-text: "";
+
+    // Window chrome callbacks
+    callback drag-window(length, length);
+    callback minimize-window();
+    callback close-window();
+
+    // Callbacks
+    callback login-clicked(string);
+    callback extract-token-clicked();
+    callback toggle-help-clicked();
+    callback logout-clicked();
+    callback tab-changed(int);
+    callback refresh-tasks-clicked();
+    callback task-changed(int);
+    callback route-changed(int);
+    callback device-changed(int);
+    callback generate-preview-clicked();
+    callback km-edited(string);
+    callback used-time-edited(string);
+    callback regenerate-preview-clicked();
+    callback start-run-clicked();
+    callback refresh-morning-clicked();
+    callback submit-morning-clicked(int);
+
+    // ── Login View (compact, borderless, flat) ──
+    if !logged-in: Rectangle {
+        background: #ffffff;
+
+        VerticalLayout {
+            // Seamless top bar
+            Rectangle {
+                height: 40px;
+                background: #ffffff;
+
+                TouchArea {
+                    moved => {
+                        if self.pressed {
+                            drag-window(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 8px;
+                    alignment: space-between;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        VerticalLayout {
+                            alignment: center;
+                            Image { source: @image-url("icon.svg"); width: 18px; height: 18px; }
+                        }
+                        Text {
+                            text: "Totoro Sunrun";
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: #0f172a;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 4px;
+                        alignment: end;
+                        Rectangle {
+                            width: 30px; height: 26px; y: 7px; border-radius: 6px;
+                            background: min0.has-hover ? #e2e8f0 : transparent;
+                            min0 := TouchArea { clicked => { minimize-window(); } }
+                            Text { text: "—"; font-size: 11px; color: #475569; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                        Rectangle {
+                            width: 30px; height: 26px; y: 7px; border-radius: 6px;
+                            background: cls0.has-hover ? #ef4444 : transparent;
+                            cls0 := TouchArea { clicked => { close-window(); } }
+                            Text { text: "×"; font-size: 15px; color: cls0.has-hover ? #ffffff : #475569; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                padding-left: 26px;
+                padding-right: 26px;
+                padding-top: 6px;
+                padding-bottom: 22px;
+                spacing: 14px;
+                alignment: center;
+
+                Text {
+                    text: "阳光跑桌面端";
+                    font-size: 22px;
+                    font-weight: 700;
+                    color: #0f172a;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit {
+                        text <=> token-input;
+                        placeholder-text: "输入或粘贴小程序 Token";
+                        input-type: token-visible ? InputType.text : InputType.password;
+                        enabled: !login-busy;
+                        height: 36px;
+                        horizontal-stretch: 1;
+                    }
+                    AppleSecondaryButton {
+                        text: token-visible ? "隐藏" : "显示";
+                        button-height: 36px;
+                        clicked => { token-visible = !token-visible; }
+                    }
+                }
+
+                if login-error != "": Rectangle {
+                    background: #fef2f2;
+                    border-radius: 8px;
+                    HorizontalBox {
+                        padding: 10px;
+                        Text { text: login-error; color: #b91c1c; font-size: 12px; wrap: word-wrap; }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    AppleSecondaryButton {
+                        text: help-open ? "收起说明" : "使用说明";
+                        button-height: 38px;
+                        clicked => { toggle-help-clicked(); }
+                    }
+                    AppleSecondaryButton {
+                        text: login-busy ? "扫描中…" : "一键获取微信 Token";
+                        accent-text: true;
+                        button-height: 38px;
+                        enabled: !login-busy;
+                        clicked => { extract-token-clicked(); }
+                    }
+                    ApplePrimaryButton {
+                        text: login-busy ? "正在验证…" : "登录";
+                        button-height: 38px;
+                        horizontal-stretch: 1;
+                        enabled: !login-busy && token-input != "";
+                        clicked => { login-clicked(token-input); }
+                    }
+                }
+
+                if help-open: Rectangle {
+                    background: #f1f5f9;
+                    border-radius: 8px;
+                    VerticalLayout {
+                        padding: 12px;
+                        Text {
+                            text: "1. 在 PC 微信打开并登录「龙猫体育锻炼」小程序，点击「一键获取微信 Token」即可自动读取。\n2. 固定模拟机型会绑定当前账号并保存在本地。\n3. 开跑后请保持程序在后台运行，到点后会自动提交并弹出通知。";
+                            font-size: 12px;
+                            color: #475569;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Dashboard View (Single-column, flat, segmented pill tabs) ──
+    if logged-in: Rectangle {
+        background: #ffffff;
+
+        VerticalLayout {
+            // Seamless draggable top bar
+            Rectangle {
+                height: 40px;
+                background: #ffffff;
+
+                TouchArea {
+                    moved => {
+                        if self.pressed {
+                            drag-window(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 8px;
+                    alignment: space-between;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        VerticalLayout {
+                            alignment: center;
+                            Image { source: @image-url("icon.svg"); width: 18px; height: 18px; }
+                        }
+                        Text {
+                            text: "Totoro Sunrun";
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: #0f172a;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 4px;
+                        alignment: end;
+                        Rectangle {
+                            width: 30px; height: 26px; y: 7px; border-radius: 6px;
+                            background: min1.has-hover ? #e2e8f0 : transparent;
+                            min1 := TouchArea { clicked => { minimize-window(); } }
+                            Text { text: "—"; font-size: 11px; color: #475569; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                        Rectangle {
+                            width: 30px; height: 26px; y: 7px; border-radius: 6px;
+                            background: cls1.has-hover ? #ef4444 : transparent;
+                            cls1 := TouchArea { clicked => { close-window(); } }
+                            Text { text: "×"; font-size: 15px; color: cls1.has-hover ? #ffffff : #475569; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                    }
+                }
+            }
+
+            sv := ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding-left: 26px;
+                    padding-right: 26px;
+                    padding-top: 4px;
+                    padding-bottom: 20px;
+                    spacing: 14px;
+                    alignment: start;
+
+                    // Flat Profile Header
+                    HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: stu-name != "" ? stu-name : "已登录用户";
+                                font-size: 18px;
+                                font-weight: 700;
+                                color: #0f172a;
+                            }
+                            Text {
+                                text: stu-meta;
+                                font-size: 12px;
+                                color: #64748b;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            AppleSecondaryButton {
+                                text: "退出登录";
+                                button-height: 30px;
+                                clicked => { logout-clicked(); }
+                            }
+                        }
+                    }
+
+                    // Segmented Pill Tab Control
+                    Rectangle {
+                        height: 36px;
+                        border-radius: 18px;
+                        background: #f1f5f9;
+
+                        HorizontalLayout {
+                            padding: 3px;
+                            spacing: 4px;
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                border-radius: 15px;
+                                background: active-tab == 0 ? #007aff : (tab0-ta.has-hover ? #e2e8f0 : transparent);
+                                animate background { duration: 140ms; }
+                                tab0-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { tab-changed(0); }
+                                }
+                                Text {
+                                    text: "跑步打卡";
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: active-tab == 0 ? #ffffff : #475569;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                border-radius: 15px;
+                                background: active-tab == 1 ? #007aff : (tab1-ta.has-hover ? #e2e8f0 : transparent);
+                                animate background { duration: 140ms; }
+                                tab1-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { tab-changed(1); }
+                                }
+                                Text {
+                                    text: "早操打卡";
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: active-tab == 1 ? #ffffff : #475569;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: #f1f5f9; }
+
+                    // Tab 0: Sunrun
+                        if active-tab == 0: VerticalLayout {
+                            spacing: 16px;
+
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Text {
+                                    text: "跑步打卡";
+                                    font-size: 20px;
+                                    font-weight: 700;
+                                    color: #0f172a;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    AppleSecondaryButton {
+                                        text: tasks-loading ? "加载中…" : "刷新任务";
+                                        accent-text: true;
+                                        button-height: 30px;
+                                        enabled: !tasks-loading && !preview-busy;
+                                        clicked => { refresh-tasks-clicked(); }
+                                    }
+                                }
+                            }
+
+                            if run-error != "": Rectangle {
+                                background: #fef2f2;
+                                border-radius: 8px;
+                                HorizontalBox {
+                                    padding: 10px;
+                                    Text { text: run-error; color: #b91c1c; font-size: 12px; wrap: word-wrap; }
+                                }
+                            }
+
+                            if task-names.length > 0: VerticalLayout {
+                                spacing: 12px;
+
+                                VerticalLayout {
+                                    spacing: 5px;
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        Text { text: "跑步任务"; width: 68px; font-size: 13px; color: #475569; vertical-alignment: center; }
+                                        ComboBox {
+                                            model: task-names;
+                                            current-index <=> selected-task-index;
+                                            enabled: !preview-busy && !has-active-job;
+                                            selected(val) => { task-changed(selected-task-index); }
+                                            horizontal-stretch: 1;
+                                        }
+                                    }
+                                    if task-info-text != "": HorizontalLayout {
+                                        spacing: 12px;
+                                        Rectangle { width: 68px; }
+                                        Text { text: task-info-text; font-size: 11px; color: #64748b; wrap: word-wrap; horizontal-stretch: 1; }
+                                    }
+                                }
+
+                                if route-names.length > 0: HorizontalLayout {
+                                    spacing: 12px;
+                                    Text { text: "跑步路线"; width: 68px; font-size: 13px; color: #475569; vertical-alignment: center; }
+                                    ComboBox {
+                                        model: route-names;
+                                        current-index <=> selected-route-index;
+                                        enabled: !preview-busy && !has-active-job;
+                                        selected(val) => { route-changed(selected-route-index); }
+                                        horizontal-stretch: 1;
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    Text { text: "模拟机型"; width: 68px; font-size: 13px; color: #475569; vertical-alignment: center; }
+                                    ComboBox {
+                                        model: device-names;
+                                        current-index <=> selected-device-index;
+                                        enabled: !preview-busy && !has-active-job;
+                                        selected(val) => { device-changed(selected-device-index); }
+                                        horizontal-stretch: 1;
+                                    }
+                                }
+
+                                if !has-preview && !has-active-job: VerticalLayout {
+                                    padding-top: 4px;
+                                    ApplePrimaryButton {
+                                        text: preview-busy ? "正在生成数据…" : "查看跑步数据";
+                                        enabled: !preview-busy && !tasks-loading;
+                                        clicked => { generate-preview-clicked(); }
+                                    }
+                                }
+                            }
+
+                            if has-preview: Rectangle {
+                                background: #f8fafc;
+                                border-radius: 10px;
+
+                                VerticalBox {
+                                    padding: 14px;
+                                    spacing: 10px;
+
+                                    HorizontalLayout {
+                                        Text { text: "跑步数据预览"; font-weight: 700; font-size: 13px; color: #0f172a; horizontal-stretch: 1; vertical-alignment: center; }
+                                        Text {
+                                            text: preview-dirty ? "已修改（待重新生成）" : "已就绪";
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            color: preview-dirty ? #d97706 : #007aff;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        Text { text: "路线：" + preview-route-name; font-size: 12px; color: #475569; horizontal-stretch: 1; }
+                                        Text { text: "机型：" + preview-device-model; font-size: 12px; color: #475569; }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        Text { text: "里程 (km)"; vertical-alignment: center; font-size: 12px; color: #334155; }
+                                        LineEdit {
+                                            text <=> preview-km;
+                                            enabled: !preview-busy;
+                                            edited(val) => { km-edited(val); }
+                                            horizontal-stretch: 1;
+                                        }
+                                        Text { text: "用时"; vertical-alignment: center; font-size: 12px; color: #334155; }
+                                        LineEdit {
+                                            text <=> preview-used-time;
+                                            enabled: !preview-busy;
+                                            edited(val) => { used-time-edited(val); }
+                                            horizontal-stretch: 1;
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 16px;
+                                        Text { text: "配速：" + preview-avg-speed; font-size: 12px; font-weight: 600; color: #0f172a; }
+                                        Text { text: "步数：" + preview-steps; font-size: 12px; font-weight: 600; color: #0f172a; }
+                                        Text { text: "预估拟合度：" + preview-fit-degree; font-size: 12px; font-weight: 600; color: #0f172a; }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        AppleSecondaryButton {
+                                            text: "按修改重新生成";
+                                            button-height: 36px;
+                                            enabled: !preview-busy && preview-dirty;
+                                            clicked => { regenerate-preview-clicked(); }
+                                        }
+                                        AppleSecondaryButton {
+                                            text: "重新随机";
+                                            button-height: 36px;
+                                            enabled: !preview-busy;
+                                            clicked => { generate-preview-clicked(); }
+                                        }
+                                        ApplePrimaryButton {
+                                            text: preview-busy ? "正在创建场次…" : "确认并开始跑步";
+                                            button-height: 36px;
+                                            horizontal-stretch: 1;
+                                            enabled: !preview-busy && !preview-dirty;
+                                            clicked => { start-run-clicked(); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if has-active-job: Rectangle {
+                                background: #eff6ff;
+                                border-radius: 10px;
+                                VerticalBox {
+                                    padding: 14px;
+                                    spacing: 6px;
+                                    HorizontalLayout {
+                                        Text { text: active-job-title; font-weight: 700; font-size: 13px; color: #0066d6; horizontal-stretch: 1; }
+                                        Text { text: active-job-countdown; font-weight: 700; font-size: 13px; color: #0055b3; }
+                                    }
+                                    Text { text: active-job-detail; font-size: 12px; color: #1e40af; wrap: word-wrap; }
+                                }
+                            }
+
+                            if has-run-result: Rectangle {
+                                background: #f0fdf4;
+                                border-radius: 10px;
+                                VerticalBox {
+                                    padding: 14px;
+                                    spacing: 4px;
+                                    Text { text: "跑步流程已完成"; font-weight: 700; font-size: 13px; color: #15803d; }
+                                    Text { text: run-result-detail; font-size: 12px; color: #166534; }
+                                    Text { text: run-result-session; font-size: 11px; color: #166534; }
+                                }
+                            }
+                        }
+
+                        // Tab 1: Morning Sign
+                        if active-tab == 1: VerticalLayout {
+                            spacing: 16px;
+
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Text {
+                                    text: "早操打卡";
+                                    font-size: 20px;
+                                    font-weight: 700;
+                                    color: #0f172a;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    AppleSecondaryButton {
+                                        text: morning-loading ? "刷新中…" : "刷新任务";
+                                        accent-text: true;
+                                        button-height: 30px;
+                                        enabled: !morning-loading;
+                                        clicked => { refresh-morning-clicked(); }
+                                    }
+                                }
+                            }
+
+                            if morning-error != "": Rectangle {
+                                background: #fef2f2;
+                                border-radius: 8px;
+                                HorizontalBox {
+                                    padding: 10px;
+                                    Text { text: morning-error; color: #b91c1c; font-size: 12px; wrap: word-wrap; }
+                                }
+                            }
+
+                            if morning-has-task: VerticalLayout {
+                                spacing: 12px;
+                                Text { text: morning-summary; font-size: 12px; color: #475569; wrap: word-wrap; }
+                                if morning-point-names.length > 0: HorizontalLayout {
+                                    spacing: 12px;
+                                    Text { text: "签到点位"; width: 68px; font-size: 13px; color: #475569; vertical-alignment: center; }
+                                    ComboBox {
+                                        model: morning-point-names;
+                                        current-index <=> selected-morning-point;
+                                        enabled: !morning-loading;
+                                        horizontal-stretch: 1;
+                                    }
+                                }
+                                if morning-point-names.length > 0: ApplePrimaryButton {
+                                    text: morning-loading ? "提交中…" : "提交签到";
+                                    enabled: !morning-loading;
+                                    clicked => { submit-morning-clicked(selected-morning-point); }
+                                }
+                            }
+
+                            if morning-has-result: Rectangle {
+                                background: morning-result-ok ? #f0fdf4 : #fef2f2;
+                                border-radius: 8px;
+                                HorizontalBox {
+                                    padding: 10px;
+                                    Text {
+                                        text: morning-result-text;
+                                        color: morning-result-ok ? #15803d : #b91c1c;
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
