@@ -611,7 +611,7 @@ pub fn build_run_fixture(
     };
 
     let metrics = summarize_metrics(plan.target_meters, plan.duration_seconds);
-    let device = resolve_device_profile(Some(&plan.device.id), Some(school_code), Some(stu_number));
+    let device = resolve_device_profile(Some(&plan.device.id), None, Some(school_code), Some(stu_number));
     let version = if plan.device.version.is_empty() {
         device.version
     } else {
@@ -736,7 +736,7 @@ mod tests {
                 })
                 .collect(),
         };
-        let device = resolve_device_profile(Some("iphone-14-pro"), Some("school-1"), Some("stu-1"));
+        let device = resolve_device_profile(Some("iphone-14-pro"), None, Some("school-1"), Some("stu-1"));
         let plan = create_run_plan(&task, device, Some(PlanOverrides { target_meters: 3200.0, duration_seconds: 1200 }));
         let now: DateTime<Utc> = "2026-09-14T23:00:00Z".parse().unwrap(); // 07:00+08 on 2026-09-15
         let fixture = build_run_fixture(&task, Some(&route), "tok", "stu-1", "school-1", &plan, now).unwrap();

@@ -5,12 +5,15 @@ use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::token_login::StudentProfile;
+use crate::sunrun::device::CustomDeviceConfig;
 use crate::sunrun::models::PendingRunJob;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppState {
     pub profile: Option<StudentProfile>,
     pub device_id: String,
+    pub custom_device: CustomDeviceConfig,
 }
 
 #[derive(Clone)]

@@ -92,6 +92,11 @@ export component AppWindow inherits Window {
     in-out property <int> selected-route-index: 0;
     in-out property <[string]> device-names: [];
     in-out property <int> selected-device-index: 0;
+    in-out property <bool> is-custom-device: false;
+    in-out property <string> custom-device-brand: "";
+    in-out property <string> custom-device-model: "";
+    in-out property <string> custom-device-system: "";
+    in-out property <string> custom-device-version: "";
 
     // Preview state
     in-out property <bool> preview-busy: false;
@@ -140,6 +145,7 @@ export component AppWindow inherits Window {
     callback task-changed(int);
     callback route-changed(int);
     callback device-changed(int);
+    callback custom-device-edited();
     callback generate-preview-clicked();
     callback km-edited(string);
     callback used-time-edited(string);
@@ -515,6 +521,53 @@ export component AppWindow inherits Window {
                                         enabled: !preview-busy && !has-active-job;
                                         selected(val) => { device-changed(selected-device-index); }
                                         horizontal-stretch: 1;
+                                    }
+                                }
+
+                                if is-custom-device: HorizontalLayout {
+                                    spacing: 12px;
+                                    Rectangle { width: 68px; }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 8px;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Text { text: "品牌"; width: 32px; font-size: 12px; color: #64748b; vertical-alignment: center; }
+                                            LineEdit {
+                                                text <=> custom-device-brand;
+                                                placeholder-text: "如 iPhone / Xiaomi";
+                                                enabled: !preview-busy && !has-active-job;
+                                                edited => { custom-device-edited(); }
+                                                horizontal-stretch: 1;
+                                            }
+                                            Text { text: "型号"; width: 32px; font-size: 12px; color: #64748b; vertical-alignment: center; }
+                                            LineEdit {
+                                                text <=> custom-device-model;
+                                                placeholder-text: "如 iPhone 15 Pro";
+                                                enabled: !preview-busy && !has-active-job;
+                                                edited => { custom-device-edited(); }
+                                                horizontal-stretch: 1;
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Text { text: "系统"; width: 32px; font-size: 12px; color: #64748b; vertical-alignment: center; }
+                                            LineEdit {
+                                                text <=> custom-device-system;
+                                                placeholder-text: "如 iOS 17.6.1";
+                                                enabled: !preview-busy && !has-active-job;
+                                                edited => { custom-device-edited(); }
+                                                horizontal-stretch: 1;
+                                            }
+                                            Text { text: "版本"; width: 32px; font-size: 12px; color: #64748b; vertical-alignment: center; }
+                                            LineEdit {
+                                                text <=> custom-device-version;
+                                                placeholder-text: "如 8.0.50";
+                                                enabled: !preview-busy && !has-active-job;
+                                                edited => { custom-device-edited(); }
+                                                horizontal-stretch: 1;
+                                            }
+                                        }
                                     }
                                 }
 

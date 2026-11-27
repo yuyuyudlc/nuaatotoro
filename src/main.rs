@@ -19,7 +19,9 @@ use auth::token_login::{login_with_token, StudentProfile};
 use core::client::MiniProgramClient;
 use morning_sign::service::{get_morning_task, submit_morning_sign, MorningSignTask};
 use storage::{AppState, AppStorage};
-use sunrun::device::{format_device_profile, resolve_device_profile, REAL_DEVICE_PROFILES};
+use sunrun::device::{
+    format_device_profile, resolve_device_profile, CUSTOM_DEVICE_ID, REAL_DEVICE_PROFILES,
+};
 use sunrun::metrics::{parse_used_time, sanitize_mileage_input, summarize_metrics};
 use sunrun::models::{JobState, PendingRunJob, RunPlan, RunRoute, RunTask};
 use sunrun::scheduler::{format_remaining_seconds, LocalRunScheduler, SchedulerEvent};
@@ -46,12 +48,16 @@ fn device_combo_labels() -> ModelRc<SharedString> {
     for raw in REAL_DEVICE_PROFILES {
         items.push(SharedString::from(format_device_profile(raw).device_model));
     }
+    items.push(SharedString::from("自定义机型"));
     ModelRc::new(VecModel::from(items))
 }
 
 fn device_index_for_id(device_id: &str) -> i32 {
     if device_id.is_empty() {
         return 0;
+    }
+    if device_id == CUSTOM_DEVICE_ID {
+        return (REAL_DEVICE_PROFILES.len() + 1) as i32;
     }
     REAL_DEVICE_PROFILES
         .iter()
@@ -63,6 +69,9 @@ fn device_index_for_id(device_id: &str) -> i32 {
 fn device_id_for_index(idx: i32) -> String {
     if idx <= 0 {
         return String::new();
+    }
+    if idx as usize == REAL_DEVICE_PROFILES.len() + 1 {
+        return CUSTOM_DEVICE_ID.to_string();
     }
     REAL_DEVICE_PROFILES
         .get((idx - 1) as usize)
@@ -266,6 +275,9 @@ fn sync_window_size(win: &AppWindow) {
         (640.0, h)
     } else {
         let mut h = 425.0_f32;
+        if win.get_is_custom_device() {
+            h += 84.0;
+        }
         if win.get_has_preview() {
             h += 165.0;
         } else if win.get_has_active_job() || win.get_has_run_result() {
@@ -298,6 +310,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let win = AppWindow::new()?;
     win.set_device_names(device_combo_labels());
     win.set_selected_device_index(device_index_for_id(&initial_state.device_id));
+    win.set_is_custom_device(initial_state.device_id == CUSTOM_DEVICE_ID);
+    win.set_custom_device_brand(SharedString::from(initial_state.custom_device.brand.as_str()));
+    win.set_custom_device_model(SharedString::from(initial_state.custom_device.model.as_str()));
+    win.set_custom_device_system(SharedString::from(initial_state.custom_device.system.as_str()));
+    win.set_custom_device_version(SharedString::from(initial_state.custom_device.version.as_str()));
     if initial_state.profile.is_some() {
         win.set_logged_in(true);
     }
@@ -634,7 +651,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         win.on_device_changed(move |idx| {
             let Some(win) = win_weak.upgrade() else { return };
             let mut guard = ctrl_c.lock().unwrap();
-            guard.app_state.device_id = device_id_for_index(idx);
+            let id = device_id_for_index(idx);
+            let is_custom = id == CUSTOM_DEVICE_ID;
+            guard.app_state.device_id = id;
+            let _ = storage_c.save_state(&guard.app_state);
+            win.set_is_custom_device(is_custom);
+            clear_preview_ui(&win, &mut guard);
+            sync_window_size(&win);
+        });
+    }
+    {
+        let storage_c = storage.clone();
+        let ctrl_c = ctrl.clone();
+        let win_weak = win.as_weak();
+        win.on_custom_device_edited(move || {
+            let Some(win) = win_weak.upgrade() else { return };
+            let mut guard = ctrl_c.lock().unwrap();
+            guard.app_state.custom_device.brand = win.get_custom_device_brand().to_string();
+            guard.app_state.custom_device.model = win.get_custom_device_model().to_string();
+            guard.app_state.custom_device.system = win.get_custom_device_system().to_string();
+            guard.app_state.custom_device.version = win.get_custom_device_version().to_string();
             let _ = storage_c.save_state(&guard.app_state);
             clear_preview_ui(&win, &mut guard);
             sync_window_size(&win);
@@ -657,6 +693,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             };
             let device = resolve_device_profile(
                 Some(&guard.app_state.device_id),
+                Some(&guard.app_state.custom_device),
                 Some(&profile.school_code),
                 Some(&profile.stu_number),
             );
@@ -824,6 +861,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let Some(point) = task.sign_point_list.get(idx.max(0) as usize) else { return };
                 let dev = resolve_device_profile(
                     Some(&guard.app_state.device_id),
+                    Some(&guard.app_state.custom_device),
                     Some(&profile.school_code),
                     Some(&profile.stu_number),
                 );
